@@ -3,112 +3,91 @@ package library.assistant.ui.addmember;
 import com.jfoenix.controls.JFXButton;
 import com.jfoenix.controls.JFXTextField;
 import java.net.URL;
-import java.util.ArrayList;
 import java.util.ResourceBundle;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.layout.AnchorPane;
-import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
-import library.assistant.alert.AlertMaker;
-import library.assistant.database.DataHelper;
-import library.assistant.database.DatabaseHandler;
-import library.assistant.ui.listmember.MemberListController;
+
+// MODIFICADO: Imports para LSP, SRP, DIP
+import library.assistant.ui.base.BaseController; // AÑADIDO
 import library.assistant.ui.listmember.MemberListController.Member;
-import org.apache.commons.lang3.StringUtils;
+import library.assistant.util.AlertMaker;
+import library.assistant.repository.MemberRepository;
+import library.assistant.service.ServiceLocator;
 
-public class MemberAddController implements Initializable {
+// MODIFICADO: Extiende BaseController (LSP)
+public class MemberAddController extends BaseController implements Initializable {
 
-    DatabaseHandler handler;
-
-    @FXML
-    private JFXTextField name;
-    @FXML
-    private JFXTextField id;
-    @FXML
-    private JFXTextField mobile;
-    @FXML
-    private JFXTextField email;
-    @FXML
-    private JFXButton saveButton;
-    @FXML
-    private JFXButton cancelButton;
-
-    private Boolean isInEditMode = false;
-    @FXML
-    private StackPane rootPane;
-    @FXML
-    private AnchorPane mainContainer;
-
+    @FXML private JFXTextField name;
+    @FXML private JFXTextField id;
+    @FXML private JFXTextField mobile;
+    @FXML private JFXTextField email;
+    @FXML private JFXButton saveButton;
+    @FXML private JFXButton cancelButton; // FXML lo conectará al método cancel() de la clase base
+    @FXML private AnchorPane rootPane;
+    
+    // Dependencias (SRP/DIP)
+    private MemberRepository memberRepository;
+    
     @Override
     public void initialize(URL url, ResourceBundle rb) {
-        handler = DatabaseHandler.getInstance();
-    }
-
-    @FXML
-    private void cancel(ActionEvent event) {
-        Stage stage = (Stage) name.getScene().getWindow();
-        stage.close();
+        this.memberRepository = ServiceLocator.getMemberRepository();
     }
 
     @FXML
     private void addMember(ActionEvent event) {
-        String mName = StringUtils.trimToEmpty(name.getText());
-        String mID = StringUtils.trimToEmpty(id.getText());
-        String mMobile = StringUtils.trimToEmpty(mobile.getText());
-        String mEmail = StringUtils.trimToEmpty(email.getText());
+        String mName = name.getText();
+        String mID = id.getText();
+        String mMobile = mobile.getText();
+        String mEmail = email.getText();
 
-        Boolean flag = mName.isEmpty() || mID.isEmpty() || mMobile.isEmpty() || mEmail.isEmpty();
-        if (flag) {
-            AlertMaker.showMaterialDialog(rootPane, mainContainer, new ArrayList<>(), "Insufficient Data", "Please enter data in all fields.");
+        if (mID.isEmpty() || mName.isEmpty() || mMobile.isEmpty() || mEmail.isEmpty()) {
+            AlertMaker.showErrorMessage("Error", "Please fill all fields");
             return;
         }
 
-        if (isInEditMode) {
-            handleUpdateMember();
+        Member member = new Member(mID, mName, mMobile, mEmail);
+
+        if (isInEditMode) { // 'isInEditMode' es heredado
+            handleUpdateMember(member, event);
             return;
         }
 
-        if (DataHelper.isMemberExists(mID)) {
-            AlertMaker.showMaterialDialog(rootPane, mainContainer, new ArrayList<>(), "Duplicate member id", "Member with same id exists.\nPlease use new ID");
-            return;
-        }
-
-        Member member = new Member(mName, mID, mMobile, mEmail);
-        boolean result = DataHelper.insertNewMember(member);
-        if (result) {
-            AlertMaker.showMaterialDialog(rootPane, mainContainer, new ArrayList<>(), "New member added", mName + " has been added");
-            clearEntries();
+        if (memberRepository.addMember(member)) {
+            AlertMaker.showSimpleAlert("Success", "Member added successfully");
+            getStage(event).close(); // Llama al método heredado
         } else {
-            AlertMaker.showMaterialDialog(rootPane, mainContainer, new ArrayList<>(), "Failed to add new member", "Check you entries and try again.");
+            AlertMaker.showErrorMessage("Failed", "Failed to add member");
+        }
+    }
+    
+    private void handleUpdateMember(Member member, ActionEvent event) {
+        if (memberRepository.updateMember(member)) {
+            AlertMaker.showSimpleAlert("Success", "Member updated successfully");
+            getStage(event).close(); // Llama al método heredado
+        } else {
+            AlertMaker.showErrorMessage("Failed", "Failed to update member");
         }
     }
 
-    public void infalteUI(MemberListController.Member member) {
+    /**
+     * MODIFICADO: Implementa el método abstracto de la clase base (LSP)
+     */
+    @Override
+    public void inflateUI(Object entity) {
+        // Comprobación de tipo requerida por LSP
+        if (!(entity instanceof Member)) {
+            throw new IllegalArgumentException("Tipo de entidad incorrecto: se esperaba Member.");
+        }
+        
+        Member member = (Member) entity;
         name.setText(member.getName());
         id.setText(member.getId());
-        id.setEditable(false);
         mobile.setText(member.getMobile());
         email.setText(member.getEmail());
-
-        isInEditMode = Boolean.TRUE;
+        id.setEditable(false);
+        isInEditMode = true; // 'isInEditMode' es heredado
     }
-
-    private void clearEntries() {
-        name.clear();
-        id.clear();
-        mobile.clear();
-        email.clear();
-    }
-
-    private void handleUpdateMember() {
-        Member member = new MemberListController.Member(name.getText(), id.getText(), mobile.getText(), email.getText());
-        if (DatabaseHandler.getInstance().updateMember(member)) {
-            AlertMaker.showMaterialDialog(rootPane, mainContainer, new ArrayList<>(), "Success", "Member data updated.");
-        } else {
-            AlertMaker.showMaterialDialog(rootPane, mainContainer, new ArrayList<>(), "Failed", "Cant update member.");
-        }
-    }
-
 }

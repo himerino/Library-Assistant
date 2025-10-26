@@ -3,125 +3,98 @@ package library.assistant.ui.addbook;
 import com.jfoenix.controls.JFXButton;
 import com.jfoenix.controls.JFXTextField;
 import java.net.URL;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.ResourceBundle;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.layout.AnchorPane;
-import javafx.scene.layout.StackPane;
-import javafx.stage.Stage;
-import library.assistant.alert.AlertMaker;
-import library.assistant.data.model.Book;
-import library.assistant.database.DataHelper;
-import library.assistant.database.DatabaseHandler;
-import library.assistant.ui.listbook.BookListController;
-import org.apache.commons.lang3.StringUtils;
 
-public class BookAddController implements Initializable {
+// MODIFICADO: Imports para DIP/ISP/SRP/LSP
+import library.assistant.ui.base.BaseController;
+import library.assistant.ui.listbook.BookListController.Book;
+import library.assistant.util.AlertMaker;
+import library.assistant.repository.BookRepository; // <- Abstracción
+import library.assistant.service.BookValidator;
+import library.assistant.service.ServiceLocator;    // <- Inversor de Control
 
-    @FXML
-    private JFXTextField title;
-    @FXML
-    private JFXTextField id;
-    @FXML
-    private JFXTextField author;
-    @FXML
-    private JFXTextField publisher;
-    @FXML
-    private JFXButton saveButton;
-    @FXML
-    private JFXButton cancelButton;
-    @FXML
-    private StackPane rootPane;
-    @FXML
-    private AnchorPane mainContainer;
+// Esta clase extiende BaseController (LSP) y aplica DIP
+public class BookAddController extends BaseController implements Initializable {
 
-    private DatabaseHandler databaseHandler;
-    private Boolean isInEditMode = Boolean.FALSE;
+    @FXML private JFXTextField title;
+    @FXML private JFXTextField id;
+    @FXML private JFXTextField author;
+    @FXML private JFXTextField publisher;
+    @FXML private JFXButton saveButton;
+    @FXML private JFXButton cancelButton;
+    @FXML private AnchorPane rootPane;
+
+    // MODIFICADO: Depende de la ABSTRACCIÓN (Interfaz), no de la clase concreta. (DIP Parte 1)
+    private BookRepository bookRepository;
+    private BookValidator bookValidator; // (De OCP)
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
-        databaseHandler = DatabaseHandler.getInstance();
+        // MODIFICADO: INVERSIÓN DE CONTROL (DIP Parte 2)
+        // Ya NO hay 'DatabaseHandler.getInstance()'.
+        // El ServiceLocator nos PROVEE la implementación concreta.
+        this.bookRepository = ServiceLocator.getBookRepository();
+        this.bookValidator = ServiceLocator.getBookValidator();
     }
 
     @FXML
     private void addBook(ActionEvent event) {
-        String bookID = StringUtils.trimToEmpty(id.getText());
-        String bookAuthor = StringUtils.trimToEmpty(author.getText());
-        String bookName = StringUtils.trimToEmpty(title.getText());
-        String bookPublisher = StringUtils.trimToEmpty(publisher.getText());
+        String bookID = id.getText();
+        String bookTitle = title.getText();
+        String bookAuthor = author.getText();
+        String bookPublisher = publisher.getText();
 
-        if (bookID.isEmpty() || bookAuthor.isEmpty() || bookName.isEmpty()) {
-            AlertMaker.showMaterialDialog(rootPane, mainContainer, new ArrayList<>(), "Insufficient Data", "Please enter data in all fields.");
+        // Validación (OCP)
+        if (!bookValidator.validate(bookID, bookTitle, bookAuthor, bookPublisher)) {
             return;
         }
 
-        if (isInEditMode) {
-            handleEditOperation();
+        Book book = new Book(bookID, bookTitle, bookAuthor, bookPublisher, true);
+
+        // Persistencia (SRP)
+        if (isInEditMode) { // 'isInEditMode' es heredado (LSP)
+            handleUpdateBook(book, event);
             return;
         }
 
-        if (DataHelper.isBookExists(bookID)) {
-            AlertMaker.showMaterialDialog(rootPane, mainContainer, new ArrayList<>(), "Duplicate book id", "Book with same Book ID exists.\nPlease use new ID");
-            return;
-        }
-
-        Book book = new Book(bookID, bookName, bookAuthor, bookPublisher, Boolean.TRUE);
-        boolean result = DataHelper.insertNewBook(book);
-        if (result) {
-            AlertMaker.showMaterialDialog(rootPane, mainContainer, new ArrayList<>(), "New book added", bookName + " has been added");
-            clearEntries();
+        // MODIFICADO: Usa la ABSTRACCIÓN (DIP Parte 3)
+        if (bookRepository.addBook(book)) {
+            AlertMaker.showSimpleAlert("Success", "Book added successfully");
+            getStage(event).close(); // Método heredado (LSP)
         } else {
-            AlertMaker.showMaterialDialog(rootPane, mainContainer, new ArrayList<>(), "Failed to add new book", "Check all the entries and try again");
+            AlertMaker.showErrorMessage("Failed", "Failed to add book");
         }
     }
 
-    @FXML
-    private void cancel(ActionEvent event) {
-        Stage stage = (Stage) rootPane.getScene().getWindow();
-        stage.close();
-    }
-
-    private void checkData() {
-        String qu = "SELECT title FROM BOOK";
-        ResultSet rs = databaseHandler.execQuery(qu);
-        try {
-            while (rs.next()) {
-                String titlex = rs.getString("title");
-                System.out.println(titlex);
-            }
-        } catch (SQLException ex) {
-            Logger.getLogger(BookAddController.class.getName()).log(Level.SEVERE, null, ex);
+    private void handleUpdateBook(Book book, ActionEvent event) {
+        // MODIFICADO: Usa la ABSTRACCIÓN (DIP Parte 3)
+        if (bookRepository.updateBook(book)) {
+            AlertMaker.showSimpleAlert("Success", "Book updated successfully");
+            getStage(event).close(); // Método heredado (LSP)
+        } else {
+            AlertMaker.showErrorMessage("Failed", "Failed to update book");
         }
     }
 
-    public void inflateUI(BookListController.Book book) {
+    // El método cancel() es heredado de BaseController (LSP)
+
+    // Método de BaseController (LSP)
+    @Override
+    public void inflateUI(Object entity) {
+        if (!(entity instanceof Book)) {
+            throw new IllegalArgumentException("Tipo de entidad incorrecto: se esperaba Book.");
+        }
+
+        Book book = (Book) entity;
         title.setText(book.getTitle());
         id.setText(book.getId());
         author.setText(book.getAuthor());
         publisher.setText(book.getPublisher());
         id.setEditable(false);
-        isInEditMode = Boolean.TRUE;
-    }
-
-    private void clearEntries() {
-        title.clear();
-        id.clear();
-        author.clear();
-        publisher.clear();
-    }
-
-    private void handleEditOperation() {
-        BookListController.Book book = new BookListController.Book(title.getText(), id.getText(), author.getText(), publisher.getText(), true);
-        if (databaseHandler.updateBook(book)) {
-            AlertMaker.showMaterialDialog(rootPane, mainContainer, new ArrayList<>(), "Success", "Update complete");
-        } else {
-            AlertMaker.showMaterialDialog(rootPane, mainContainer, new ArrayList<>(), "Failed", "Could not update data");
-        }
+        isInEditMode = true; // 'isInEditMode' es heredado (LSP)
     }
 }
